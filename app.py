@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import joblib
 import pandas as pd
 import plotly.express as px
@@ -12,7 +15,20 @@ st.set_page_config(
     layout="wide"
 )
 
-# Load dataset, trained model bundle, and experimental results
+# Ensure data and compatible model exist (auto-builds on Streamlit Cloud if needed)
+@st.cache_resource
+def ensure_artifacts():
+    if not os.path.exists("data/bitcoin_merged.csv"):
+        subprocess.run([sys.executable, "1_prepare_data.py"], check=True)
+    try:
+        bundle = joblib.load("crypto_model.pkl")
+        if not os.path.exists("model_results.csv"):
+            raise FileNotFoundError("model_results.csv missing")
+        return bundle
+    except Exception:
+        subprocess.run([sys.executable, "2_train_model.py"], check=True)
+        return joblib.load("crypto_model.pkl")
+
 @st.cache_data
 def load_data():
     df = pd.read_csv("data/bitcoin_merged.csv")
@@ -20,15 +36,11 @@ def load_data():
     results = pd.read_csv("model_results.csv")
     return df, results
 
-@st.cache_resource
-def load_model():
-    return joblib.load("crypto_model.pkl")
-
 try:
+    bundle = ensure_artifacts()
     df, results_df = load_data()
-    bundle = load_model()
-except FileNotFoundError as e:
-    st.error(f"Missing required file: {e}. Please run `python 1_prepare_data.py` and `python 2_train_model.py` first.")
+except Exception as e:
+    st.error(f"Application setup error: {e}")
     st.stop()
 
 # Header Section
@@ -105,12 +117,12 @@ with tab1:
     fig_price.add_trace(go.Scatter(x=filtered_df["Date"], y=filtered_df["MA_7"], name="7-Day Moving Avg", line=dict(color="#FFA15A", width=1.5, dash="dot")))
     fig_price.add_trace(go.Scatter(x=filtered_df["Date"], y=filtered_df["MA_14"], name="14-Day Moving Avg", line=dict(color="#636EFA", width=1.5, dash="dash")))
     fig_price.update_layout(height=420, xaxis_title="Date", yaxis_title="Price (USD)", hovermode="x unified")
-    st.plotly_chart(fig_price, use_container_width=True)
+    st.plotly_chart(fig_price, width="stretch")
 
     st.subheader("Daily Trading Volume")
     fig_vol = px.bar(filtered_df, x="Date", y="Volume", color_discrete_sequence=["#636EFA"])
     fig_vol.update_layout(height=280, xaxis_title="Date", yaxis_title="Volume")
-    st.plotly_chart(fig_vol, use_container_width=True)
+    st.plotly_chart(fig_vol, width="stretch")
 
 # --- TAB 2: SENTIMENT ANALYSIS ---
 with tab2:
@@ -127,7 +139,7 @@ with tab2:
     fig_sent.update_yaxes(title_text="BTC Close (USD)", secondary_y=False)
     fig_sent.update_yaxes(title_text="VADER Compound Score (-1 to +1)", secondary_y=True)
     fig_sent.update_layout(height=400, hovermode="x unified")
-    st.plotly_chart(fig_sent, use_container_width=True)
+    st.plotly_chart(fig_sent, width="stretch")
 
     st.subheader("Average Sentiment Breakdown Across Selected Period")
     avg_pos = filtered_df["Positive_Pct"].mean() * 100
@@ -140,7 +152,7 @@ with tab2:
     fig_pie = px.pie(pie_df, names="Sentiment", values="Percentage", color="Sentiment",
                      color_discrete_map={"Positive": "#00CC96", "Negative": "#EF553B", "Neutral": "#636EFA"})
     fig_pie.update_layout(height=320)
-    st.plotly_chart(fig_pie, use_container_width=True)
+    st.plotly_chart(fig_pie, width="stretch")
 
 # --- TAB 3: ON-CHAIN ANALYTICS ---
 with tab3:
@@ -149,10 +161,10 @@ with tab3:
         c1, c2 = st.columns(2)
         with c1:
             fig_addr = px.line(filtered_df, x="Date", y="Active_Addresses", title="Daily Active Addresses", color_discrete_sequence=["#FFA15A"])
-            st.plotly_chart(fig_addr, use_container_width=True)
+            st.plotly_chart(fig_addr, width="stretch")
         with c2:
             fig_tx = px.line(filtered_df, x="Date", y="Transaction_Count", title="Confirmed Daily Transactions", color_discrete_sequence=["#19D3F3"])
-            st.plotly_chart(fig_tx, use_container_width=True)
+            st.plotly_chart(fig_tx, width="stretch")
     else:
         st.warning("On-chain columns were not found in `bitcoin_merged.csv`.")
 
@@ -179,13 +191,13 @@ with tab4:
               "Correct ✓" if obs_pred == actual_target else "Missed ✗")
 
     st.write("**Input Features Used for This Prediction:**")
-    st.dataframe(obs_row[["Date"] + bundle["features"]], use_container_width=True)
+    st.dataframe(obs_row[["Date"] + bundle["features"]], width="stretch")
 
 # --- TAB 5: MODEL COMPARISON ---
 with tab5:
     st.subheader("Experimental Evaluation: Model A vs. Model B vs. Model C")
     st.write("Chronological 80/20 Test Set Performance across Feature Sets & Algorithms:")
-    st.dataframe(results_df, use_container_width=True)
+    st.dataframe(results_df, width="stretch")
 
     fig_comp = px.bar(
         results_df,
@@ -197,7 +209,7 @@ with tab5:
         text_auto=".2f"
     )
     fig_comp.update_layout(height=400, yaxis_title="F1-Score (%)")
-    st.plotly_chart(fig_comp, use_container_width=True)
+    st.plotly_chart(fig_comp, width="stretch")
 
 st.divider()
 st.caption("Disclaimer: This application is built strictly for academic research and educational demonstration purposes only. Not financial advice.")
