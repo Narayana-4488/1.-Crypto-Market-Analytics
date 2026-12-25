@@ -1,2 +1,4 @@
 ﻿venv/
 __pycache__/
+data/bitcoin-news-sentiments.csv
+data/bitcoin-sentiments.csv
